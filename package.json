@@ -10,7 +10,9 @@
     "build": "npm --prefix client run build",
     "start": "node server/src/index.js",
     "dev": "concurrently -k -n server,client \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
-    "test": "npm --prefix server test"
+    "test": "npm --prefix server test",
+    "test:contract": "node tests/contract.test.mjs",
+    "test:load": "node tests/ws-50-clients.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
