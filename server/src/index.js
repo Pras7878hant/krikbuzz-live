@@ -1,21 +1,24 @@
 import 'dotenv/config';
 import { createServer } from 'node:http';
-import { WebSocketServer } from 'ws';
 import app from './app.js';
 import { connectDB } from './db.js';
 import { simulator } from './engine/simulator.js';
 import { seedDefaults } from './seed.js';
+import { publishEvent } from './services/redisBus.js';
+import { pushBall } from './ws/ringBuffer.js';
+import { createWsHub } from './ws/hub.js';
 
 const port = process.env.PORT || 4000;
 const server = createServer(app);
-const webSocketServer = new WebSocketServer({ server, path: '/ws' });
+const hub = createWsHub(server);
 
-webSocketServer.on('connection', (socket) => {
-  socket.on('message', (message) => {
-    if (message.toString() === 'ping') {
-      socket.send('pong');
-    }
-  });
+simulator.on('ball', (ball) => {
+  const savedBall = typeof ball.toObject === 'function' ? ball.toObject() : ball;
+  const payload = { type: 'ball', ...savedBall };
+  pushBall(savedBall.matchId, savedBall);
+  hub.broadcast(savedBall.matchId, payload);
+  publishEvent(savedBall.matchId, payload)
+    .catch((error) => console.error('Failed to publish match event:', error));
 });
 
 async function startServer() {
