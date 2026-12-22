@@ -6,6 +6,7 @@ import { simulator } from './engine/simulator.js';
 import { seedDefaults } from './seed.js';
 import { generateAndBroadcastCommentary } from './ai/commentary.js';
 import { generateInningsSummary } from './ai/inningsSummary.js';
+import { sendWicketPush } from './services/pushService.js';
 import Ball from './models/Ball.js';
 import { scoreOverPredictions } from './services/predictionScorer.js';
 import { publishEvent } from './services/redisBus.js';
@@ -29,6 +30,10 @@ simulator.on('ball', (ball) => {
   const payload = { type: 'ball', ...savedBall };
   pushBall(savedBall.matchId, savedBall);
   hub.broadcast(savedBall.matchId, payload);
+  if (savedBall.isWicket === true) {
+    void sendWicketPush(savedBall)
+      .catch((error) => console.error('Failed to send wicket push notification:', error));
+  }
   void publishToOtherInstances(savedBall.matchId, payload)
     .catch((error) => console.error('Failed to publish live match event:', error));
   void generateAndBroadcastCommentary({

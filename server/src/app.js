@@ -8,6 +8,7 @@ import askRoutes from './routes/ask.js';
 import chatRoutes from './routes/chat.js';
 import matchRoutes from './routes/matches.js';
 import predictionRoutes from './routes/predictions.js';
+import pushRoutes from './routes/push.js';
 
 const app = express();
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,7 @@ app.use('/api/matches', matchRoutes);
 app.use('/api/matches', askRoutes);
 app.use('/api/matches', predictionRoutes);
 app.use('/api/matches', chatRoutes);
+app.use('/api/push', pushRoutes);
 
 if (process.env.NODE_ENV === 'production' || existsSync(clientDist)) {
   app.use(express.static(clientDist));
