@@ -116,6 +116,6 @@ describe('authentication and role guards', () => {
     expect(login.status).toBe(200);
     expect(login.body.user.role).toBe('admin');
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ ok: true, matchId: 'demo' });
+    expect(response.body).toMatchObject({ matchId: 'demo', seq: 1 });
   });
 });

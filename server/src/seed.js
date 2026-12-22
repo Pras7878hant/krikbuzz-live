@@ -23,8 +23,8 @@ export async function seedDefaults() {
     {
       $setOnInsert: {
         _id: 'demo',
-        title: 'Krikbuzz Live Demo',
-        teams: { a: 'Home', b: 'Away' },
+        title: 'India Legends vs Australia XI',
+        teams: { a: 'India Legends', b: 'Australia XI' },
         format: 'T20',
         status: 'live',
         currentInnings: 1,
