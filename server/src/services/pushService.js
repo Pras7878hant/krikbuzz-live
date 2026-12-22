@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import PushSubscription from '../models/PushSubscription.js';
 
 let configuredVapid;
@@ -11,7 +11,7 @@ export function configureVapid() {
 
   const signature = `${publicKey}:${privateKey}:${subject}`;
   if (configuredVapid !== signature) {
-    webpush.setVapidDetails(subject, publicKey, privateKey);
+    setVapidDetails(subject, publicKey, privateKey);
     configuredVapid = signature;
   }
   return true;
@@ -31,7 +31,7 @@ export async function sendWicketPush(ball) {
 
   await Promise.all(subscriptions.map(async (subscription) => {
     try {
-      await webpush.sendNotification({
+      await sendNotification({
         endpoint: subscription.endpoint,
         keys: subscription.keys
       }, payload);
