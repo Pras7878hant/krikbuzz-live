@@ -33,9 +33,8 @@ function ensureRedisClients() {
   subscriber.on('error', (error) => console.error('Redis subscriber error:', error));
   subscriber.on('pmessage', (pattern, channel, message) => {
     try {
-      const payload = JSON.parse(message);
       const matchId = channel.slice(channelPrefix.length);
-      dispatch(matchId, payload);
+      dispatch(matchId, JSON.parse(message));
     } catch (error) {
       console.error('Redis match message error:', error);
     }

@@ -4,7 +4,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import authRoutes from './routes/auth.js';
+import chatRoutes from './routes/chat.js';
 import matchRoutes from './routes/matches.js';
+import predictionRoutes from './routes/predictions.js';
 
 const app = express();
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -19,6 +21,8 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/matches', matchRoutes);
+app.use('/api/matches', predictionRoutes);
+app.use('/api/matches', chatRoutes);
 
 if (process.env.NODE_ENV === 'production' || existsSync(clientDist)) {
   app.use(express.static(clientDist));

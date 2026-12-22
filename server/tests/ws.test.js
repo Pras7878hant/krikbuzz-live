@@ -23,7 +23,6 @@ function handleSimulatorBall(ball) {
   const payload = { type: 'ball', ...savedBall };
   pushBall(savedBall.matchId, savedBall);
   hub.broadcast(savedBall.matchId, payload);
-  void publishEvent(savedBall.matchId, payload);
 }
 
 function openSocket(url) {
@@ -183,6 +182,22 @@ describe('WebSocket hub', () => {
     expect(received.every(([message]) => (
       message.type === 'ball' && message.seq === ball.seq
     ))).toBe(true);
+  });
+
+  it('uses the local fan-out callback when Redis is not configured', async () => {
+    const { socket, opened } = openSocket(`${address}?matchId=demo`);
+    clients = [socket];
+    const received = collectMessages(socket, 1);
+    await opened;
+
+    await publishEvent('demo', {
+      type: 'chat',
+      message: { text: 'Local pub/sub fan-out' }
+    });
+
+    expect(await received).toEqual([
+      { type: 'chat', message: { text: 'Local pub/sub fan-out' } }
+    ]);
   });
 
   it('replays missed balls and flushes live balls without gaps or duplicates', async () => {
