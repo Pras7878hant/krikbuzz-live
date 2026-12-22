@@ -40,6 +40,14 @@ export function getBallsSince(matchId, since) {
   };
 }
 
+export function updateBall(matchId, seq, updates) {
+  const entries = buffers.get(matchId);
+  const index = entries?.findIndex((ball) => ball.seq === Number(seq)) ?? -1;
+  if (index === -1) return false;
+  entries[index] = { ...entries[index], ...updates };
+  return true;
+}
+
 export function clearBuffer(matchId) {
   buffers.delete(matchId);
 }

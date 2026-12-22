@@ -2,6 +2,7 @@ import Redis from 'ioredis';
 
 const channelPrefix = 'krikbuzz:match:';
 const handlers = new Set();
+const instanceId = `${process.pid}:${Date.now()}:${Math.random()}`;
 let publisher;
 let subscriber;
 let activeUrl;
@@ -9,7 +10,11 @@ let subscription;
 
 function dispatch(matchId, payload) {
   for (const handler of handlers) {
-    handler(matchId, payload);
+    try {
+      handler(matchId, payload);
+    } catch (error) {
+      console.error('Redis match handler error:', error);
+    }
   }
 }
 
@@ -34,7 +39,14 @@ function ensureRedisClients() {
   subscriber.on('pmessage', (pattern, channel, message) => {
     try {
       const matchId = channel.slice(channelPrefix.length);
-      dispatch(matchId, JSON.parse(message));
+      const event = JSON.parse(message);
+      if (
+        event?.__krikbuzzBus?.origin === instanceId
+        && event.__krikbuzzBus.localAlreadyBroadcast
+      ) {
+        return;
+      }
+      dispatch(matchId, event?.__krikbuzzBus ? event.payload : event);
     } catch (error) {
       console.error('Redis match message error:', error);
     }
@@ -51,15 +63,21 @@ export function onMessage(handler) {
   return () => handlers.delete(handler);
 }
 
-export async function publishEvent(matchId, payload) {
+export async function publishEvent(matchId, payload, { localAlreadyBroadcast = false } = {}) {
   if (!matchId) throw new TypeError('A match id is required');
   if (!ensureRedisClients()) {
-    dispatch(matchId, payload);
+    if (!localAlreadyBroadcast) dispatch(matchId, payload);
     return;
   }
 
   await subscription;
-  await publisher.publish(`${channelPrefix}${matchId}`, JSON.stringify(payload));
+  await publisher.publish(
+    `${channelPrefix}${matchId}`,
+    JSON.stringify({
+      __krikbuzzBus: { origin: instanceId, localAlreadyBroadcast },
+      payload
+    })
+  );
 }
 
 export async function closeRedis() {

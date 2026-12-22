@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import authRoutes from './routes/auth.js';
+import askRoutes from './routes/ask.js';
 import chatRoutes from './routes/chat.js';
 import matchRoutes from './routes/matches.js';
 import predictionRoutes from './routes/predictions.js';
@@ -21,6 +22,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/matches', matchRoutes);
+app.use('/api/matches', askRoutes);
 app.use('/api/matches', predictionRoutes);
 app.use('/api/matches', chatRoutes);
 

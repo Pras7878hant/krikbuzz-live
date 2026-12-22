@@ -1,3 +1,5 @@
+import { generateText } from './router.js';
+
 const blockedPatterns = [
   /\bf[\W_]*u[\W_]*c[\W_]*k(?:[\W_]*i[\W_]*n[\W_]*g|[\W_]*e[\W_]*r)?\b/i,
   /\bs[\W_]*h[\W_]*i[\W_]*t(?:[\W_]*t[\W_]*y)?\b/i,
@@ -34,5 +36,37 @@ export async function moderateText(text) {
   if (blockedPatterns.some((pattern) => pattern.test(normalizedText))) {
     return { allowed: false, reason: 'Message blocked by moderation' };
   }
+
+  if (
+    process.env.NODE_ENV === 'test'
+    || (!process.env.GROQ_API_KEY?.trim() && !process.env.GEMINI_API_KEY?.trim())
+  ) {
+    return { allowed: true };
+  }
+
+  const result = await generateText({
+    task: 'moderation',
+    systemPrompt: 'Assess whether the user message contains abusive, hateful, harassing, or threatening content. Return only JSON with boolean allowed and a brief reason.',
+    userPrompt: JSON.stringify({ text: normalizedText }),
+    maxTokens: 30,
+    timeoutMs: 1800,
+    jsonMode: true
+  });
+
+  if (!result) return { allowed: true };
+
+  try {
+    const parsed = JSON.parse(result);
+    if (parsed.allowed === false) {
+      return {
+        allowed: false,
+        reason: typeof parsed.reason === 'string' && parsed.reason.trim()
+          ? parsed.reason.trim()
+          : 'Message blocked by moderation'
+      };
+    }
+    if (parsed.allowed === true) return { allowed: true };
+  } catch {}
+
   return { allowed: true };
 }

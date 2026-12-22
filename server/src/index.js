@@ -4,6 +4,8 @@ import app from './app.js';
 import { connectDB } from './db.js';
 import { simulator } from './engine/simulator.js';
 import { seedDefaults } from './seed.js';
+import { generateAndBroadcastCommentary } from './ai/commentary.js';
+import { generateInningsSummary } from './ai/inningsSummary.js';
 import Ball from './models/Ball.js';
 import { scoreOverPredictions } from './services/predictionScorer.js';
 import { publishEvent } from './services/redisBus.js';
@@ -16,16 +18,24 @@ const hub = createWsHub(server);
 const scoringOver = new Map();
 app.locals.wsHub = hub;
 
+const publishToOtherInstances = (matchId, payload) => (
+  process.env.REDIS_URL
+    ? publishEvent(matchId, payload, { localAlreadyBroadcast: true })
+    : Promise.resolve()
+);
+
 simulator.on('ball', (ball) => {
   const savedBall = typeof ball.toObject === 'function' ? ball.toObject() : ball;
   const payload = { type: 'ball', ...savedBall };
   pushBall(savedBall.matchId, savedBall);
-  if (process.env.REDIS_URL) {
-    publishEvent(savedBall.matchId, payload)
-      .catch((error) => console.error('Failed to publish match event:', error));
-  } else {
-    hub.broadcast(savedBall.matchId, payload);
-  }
+  hub.broadcast(savedBall.matchId, payload);
+  void publishToOtherInstances(savedBall.matchId, payload)
+    .catch((error) => console.error('Failed to publish live match event:', error));
+  void generateAndBroadcastCommentary({
+    ball: savedBall,
+    hub,
+    publishEvent: publishToOtherInstances
+  }).catch((error) => console.error('Failed to generate ball commentary:', error));
 });
 
 function scoreCompletedOver(value) {
@@ -50,11 +60,8 @@ function scoreCompletedOver(value) {
       totalOverRuns
     });
     const payload = { type: 'leaderboard', leaderboard };
-    if (process.env.REDIS_URL) {
-      await publishEvent(ball.matchId, payload);
-    } else {
-      hub.broadcast(ball.matchId, payload);
-    }
+    hub.broadcast(ball.matchId, payload);
+    await publishToOtherInstances(ball.matchId, payload);
   })();
 
   scoringOver.set(key, task);
@@ -68,6 +75,15 @@ simulator.on('inningsEnd', ({ ball }) => {
   if (ball && !(ball.isLegal && ball.ballInOver === 6)) {
     scoreCompletedOver(ball);
   }
+  if (!ball) return;
+  const savedBall = typeof ball.toObject === 'function' ? ball.toObject() : ball;
+  void generateInningsSummary({
+    matchId: savedBall.matchId,
+    cycleNumber: savedBall.cycleNumber,
+    innings: savedBall.innings,
+    hub,
+    publishEvent: publishToOtherInstances
+  }).catch((error) => console.error('Failed to generate innings summary:', error));
 });
 
 async function startServer() {
