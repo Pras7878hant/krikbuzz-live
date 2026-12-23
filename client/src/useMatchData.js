@@ -81,6 +81,7 @@ function applyBalls(previous, incoming) {
       currentInnings: Number(newest.innings || currentMatch.currentInnings),
       scorecard: {
         ...currentMatch.scorecard,
+        ...(newest.scorecardSnapshot || {}),
         runs: Number(snapshot.runs ?? currentMatch.scorecard?.runs ?? 0),
         wickets: Number(snapshot.wickets ?? currentMatch.scorecard?.wickets ?? 0),
         legalBalls: Number(snapshot.legalBalls ?? currentMatch.scorecard?.legalBalls ?? 0),
@@ -104,7 +105,11 @@ function applyCommentary(previous, event) {
     ...previous,
     balls: previous.balls.map((ball) => (
       Number(ball.seq) === Number(event.seq)
-        ? { ...ball, commentary: event.commentary }
+        ? {
+          ...ball,
+          commentary: event.commentary,
+          commentarySource: event.commentarySource || 'fallback'
+        }
         : ball
     ))
   };

@@ -6,6 +6,35 @@ import { simulator } from '../engine/simulator.js';
 import { computeScorecard } from '../engine/scorecard.js';
 
 const router = express.Router();
+const emptyExtras = {
+  byes: 0,
+  legByes: 0,
+  wides: 0,
+  noBalls: 0,
+  penalty: 0,
+  total: 0
+};
+
+function completeStoredScorecard(scorecard = {}, currentInnings = 1) {
+  const legalBalls = Number(scorecard.legalBalls || 0);
+  return {
+    ...scorecard,
+    innings: Number(scorecard.innings ?? currentInnings),
+    runs: Number(scorecard.runs || 0),
+    wickets: Number(scorecard.wickets || 0),
+    legalBalls,
+    overs: scorecard.overs || `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+    runRate: Number(scorecard.runRate || 0),
+    batting: (scorecard.batting || []).map((batter) => ({
+      ...batter,
+      notOut: batter.notOut ?? !batter.out
+    })),
+    bowling: scorecard.bowling || [],
+    extras: { ...emptyExtras, ...(scorecard.extras || {}) },
+    overTotals: scorecard.overTotals || [],
+    partnership: scorecard.partnership || { batters: [], runs: 0, balls: 0 }
+  };
+}
 
 router.get('/', async (_req, res, next) => {
   try {
@@ -18,7 +47,7 @@ router.get('/', async (_req, res, next) => {
       }).sort({ seq: 1 }).lean();
       const scorecard = balls.length || match.status === 'live'
         ? computeScorecard(balls, match.currentInnings)
-        : match.scorecard;
+        : completeStoredScorecard(match.scorecard, match.currentInnings);
 
       return {
         ...match,

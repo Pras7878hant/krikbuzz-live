@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import { randomBytes } from 'node:crypto';
 import User from '../models/User.js';
 
 const router = express.Router();
@@ -75,6 +76,38 @@ router.post('/login', async (req, res, next) => {
     const user = await User.findOne({ email: normalizedEmail });
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return res.status(401).json({ error: 'Invalid email or password' });
+    }
+
+    return res.status(200).json({
+      token: createToken(user),
+      user: publicUser(user)
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/demo', async (_req, res, next) => {
+  const email = 'demo-fan@krikbuzz.live';
+
+  try {
+    let user = await User.findOne({ email });
+    if (!user) {
+      try {
+        user = await User.create({
+          name: 'Demo Fan',
+          email,
+          passwordHash: await bcrypt.hash(randomBytes(32).toString('hex'), 10),
+          role: 'fan'
+        });
+      } catch (error) {
+        if (error?.code !== 11000) throw error;
+        user = await User.findOne({ email });
+      }
+    }
+
+    if (!user || user.role !== 'fan') {
+      return res.status(409).json({ error: 'Demo fan sign-in is unavailable' });
     }
 
     return res.status(200).json({

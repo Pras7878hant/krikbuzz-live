@@ -30,6 +30,8 @@ const ballSchema = new mongoose.Schema({
   nonStriker: { type: String, default: '' },
   bowler: { type: String, default: '' },
   commentary: { type: String, default: '' },
+  commentarySource: { type: String, enum: ['ai', 'fallback'], default: 'fallback' },
+  scorecardSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
   scoreSnapshot: { type: scoreSnapshotSchema, default: () => ({}) },
   ts: { type: Date, default: Date.now }
 });

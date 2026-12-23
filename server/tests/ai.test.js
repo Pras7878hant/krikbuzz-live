@@ -202,18 +202,52 @@ describe('async commentary and innings summaries', () => {
     const savedBall = await Ball.findOne({ matchId: 'demo', seq: 1 }).lean();
     expect(commentary).toBe('A. Batter cracks C. Bowler away for four, taking the score to 4/0.');
     expect(savedBall.commentary).toBe(commentary);
+    expect(savedBall.commentarySource).toBe('fallback');
     expect(hub.broadcast).toHaveBeenCalledWith('demo', {
       type: 'commentary',
       matchId: 'demo',
       seq: 1,
-      commentary
+      commentary,
+      commentarySource: 'fallback'
     });
     expect(publishEvent).toHaveBeenCalledWith('demo', {
       type: 'commentary',
       matchId: 'demo',
       seq: 1,
-      commentary
+      commentary,
+      commentarySource: 'fallback'
     });
+  });
+
+  it('persists and broadcasts AI commentary attribution', async () => {
+    const ball = await Ball.create(makeBall({ seq: 2 }));
+    pushBall('demo', ball);
+    const hub = {
+      getConnectedCount: vi.fn(() => 1),
+      broadcast: vi.fn()
+    };
+    const publishEvent = vi.fn();
+    const llmGenerator = vi.fn().mockResolvedValue('A. Batter drives it for four at 4/0.');
+
+    await generateAndBroadcastCommentary({
+      ball: ball.toObject(),
+      hub,
+      publishEvent,
+      llmGenerator
+    });
+
+    expect(await Ball.findOne({ matchId: 'demo', seq: 2 }).lean())
+      .toMatchObject({ commentarySource: 'ai' });
+    expect(hub.broadcast).toHaveBeenCalledWith('demo', expect.objectContaining({
+      type: 'commentary',
+      seq: 2,
+      commentarySource: 'ai'
+    }));
+    expect(publishEvent).toHaveBeenCalledWith('demo', expect.objectContaining({
+      type: 'commentary',
+      seq: 2,
+      commentarySource: 'ai'
+    }));
   });
 
   it('persists three fallback highlights and serves the summary route', async () => {

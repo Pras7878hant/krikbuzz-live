@@ -101,9 +101,15 @@ function cleanCommentary(text) {
   return firstLine.split(/\s+/).slice(0, 22).join(' ');
 }
 
-export async function generateAndBroadcastCommentary({ ball, hub, publishEvent }) {
+export async function generateAndBroadcastCommentary({
+  ball,
+  hub,
+  publishEvent,
+  llmGenerator = generateText
+}) {
   const viewerCount = hub?.getConnectedCount?.(ball.matchId) ?? 0;
   let commentary = buildTemplateCommentary(ball);
+  let commentarySource = 'fallback';
 
   if (viewerCount > 0) {
     const [match, batterBalls] = await Promise.all([
@@ -136,27 +142,31 @@ export async function generateAndBroadcastCommentary({ ball, hub, publishEvent }
       batterBalls: batterDeliveries,
       currentScore: scoreContext(ball)
     };
-    const generated = await generateText({
+    const generated = await llmGenerator({
       task: 'commentary',
       systemPrompt: 'Write one natural cricket broadcast line of no more than 22 words using only MATCH BALL FACTS. Use the match phase, batter figures, and current score when natural. Do not invent or calculate facts.',
       userPrompt: JSON.stringify(ballFacts),
       maxTokens: 45,
       timeoutMs: 2500
     });
-    if (generated?.trim()) commentary = cleanCommentary(generated);
+    if (generated?.trim()) {
+      commentary = cleanCommentary(generated);
+      commentarySource = 'ai';
+    }
   }
 
   await Ball.updateOne(
     { matchId: ball.matchId, seq: ball.seq },
-    { $set: { commentary } }
+    { $set: { commentary, commentarySource } }
   );
-  updateBall(ball.matchId, ball.seq, { commentary });
+  updateBall(ball.matchId, ball.seq, { commentary, commentarySource });
 
   const payload = {
     type: 'commentary',
     matchId: ball.matchId,
     seq: ball.seq,
-    commentary
+    commentary,
+    commentarySource
   };
   hub?.broadcast?.(ball.matchId, payload);
   if (publishEvent) await publishEvent(ball.matchId, payload);

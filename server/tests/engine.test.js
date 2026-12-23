@@ -53,6 +53,14 @@ describe('scorecard engine', () => {
     expect(scorecard.legalBalls).toBe(1);
     expect(scorecard.overs).toBe('0.1');
     expect(scorecard.runs).toBe(6);
+    expect(scorecard.extras).toEqual({
+      byes: 0,
+      legByes: 0,
+      wides: 1,
+      noBalls: 1,
+      penalty: 0,
+      total: 2
+    });
     expect(scorecard.bowling[0]).toMatchObject({ legalBalls: 1, overs: '0.1', runs: 6 });
   });
 
@@ -84,13 +92,23 @@ describe('scorecard engine', () => {
 
     expect(scorecard).toMatchObject({ runs: 12, wickets: 1, legalBalls: 4, overs: '0.4' });
     expect(scorecard.batting).toEqual([
-      { batter: 'A', runs: 12, balls: 3, fours: 1, sixes: 1, strikeRate: 400, out: false },
-      { batter: 'B', runs: 0, balls: 1, fours: 0, sixes: 0, strikeRate: 0, out: true }
+      { batter: 'A', runs: 12, balls: 3, fours: 1, sixes: 1, strikeRate: 400, out: false, notOut: true },
+      { batter: 'B', runs: 0, balls: 1, fours: 0, sixes: 0, strikeRate: 0, out: true, notOut: false }
     ]);
     expect(scorecard.bowling).toEqual([
       { bowler: 'X', legalBalls: 3, overs: '0.3', runs: 6, wickets: 1, economy: 12 },
       { bowler: 'Y', legalBalls: 1, overs: '0.1', runs: 6, wickets: 0, economy: 36 }
     ]);
+    expect(scorecard.overTotals).toEqual([{ over: 0, runs: 12, wickets: 1 }]);
+    expect(scorecard.partnership).toEqual({ batters: ['A'], runs: 6, balls: 1 });
+    expect(scorecard.extras).toEqual({
+      byes: 0,
+      legByes: 0,
+      wides: 0,
+      noBalls: 0,
+      penalty: 0,
+      total: 0
+    });
   });
 });
 
@@ -232,7 +250,14 @@ describe('match and simulator integration', () => {
       _id: 'demo',
       status: 'live',
       lastSeq: 0,
-      scorecard: expect.objectContaining({ innings: 1, runs: 0, legalBalls: 0 })
+      scorecard: expect.objectContaining({
+        innings: 1,
+        runs: 0,
+        legalBalls: 0,
+        extras: expect.objectContaining({ total: 0 }),
+        overTotals: [],
+        partnership: expect.objectContaining({ runs: 0, balls: 0 })
+      })
     }));
     expect(response.body.matches[2]).toMatchObject({
       status: 'completed',
@@ -243,6 +268,49 @@ describe('match and simulator integration', () => {
         runRate: 5.78
       })
     });
+    expect(response.body.matches[1].scorecard).toMatchObject({
+      innings: 1,
+      runs: 0,
+      extras: expect.objectContaining({ total: 0 }),
+      overTotals: [],
+      partnership: { batters: [], runs: 0, balls: 0 }
+    });
+    expect(response.body.matches[2].scorecard.batting[7].notOut).toBe(true);
+    expect(response.body.matches[2].scorecard).toMatchObject({
+      extras: expect.objectContaining({ total: 0 }),
+      overTotals: [],
+      partnership: { batters: [], runs: 0, balls: 0 }
+    });
+  });
+
+  it('includes computed scorecard details in the live match payload', async () => {
+    await Ball.create([
+      {
+        matchId: 'demo', seq: 1, cycleNumber: 1, innings: 1, over: 0, ballInOver: 1,
+        isLegal: false, extras: { type: 'wd', runs: 1 }, totalRuns: 1,
+        batter: 'A. Batter', nonStriker: 'B. Batter', bowler: 'C. Bowler'
+      },
+      {
+        matchId: 'demo', seq: 2, cycleNumber: 1, innings: 1, over: 0, ballInOver: 1,
+        runsOffBat: 4, totalRuns: 4, batter: 'A. Batter', nonStriker: 'B. Batter', bowler: 'C. Bowler'
+      },
+      {
+        matchId: 'demo', seq: 3, cycleNumber: 1, innings: 1, over: 0, ballInOver: 2,
+        isWicket: true, batter: 'B. Batter', nonStriker: 'A. Batter', bowler: 'C. Bowler'
+      }
+    ]);
+
+    const response = await request(app).get('/api/matches');
+    const scorecard = response.body.matches[0].scorecard;
+
+    expect(scorecard).toMatchObject({
+      runs: 5,
+      wickets: 1,
+      extras: { wides: 1, total: 1 },
+      overTotals: [{ over: 0, runs: 5, wickets: 1 }],
+      partnership: { batters: [], runs: 0, balls: 0 }
+    });
+    expect(scorecard.batting[0]).toMatchObject({ batter: 'A. Batter', notOut: true });
   });
 
   it('returns balls after the requested sequence in ascending order', async () => {

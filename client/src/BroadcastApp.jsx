@@ -5,6 +5,7 @@ import { useMatchData } from './useMatchData.js';
 
 const tabItems = [
   { id: 'feed', label: 'Live Feed' },
+  { id: 'scorecard', label: 'Scorecard' },
   { id: 'predict', label: 'Predict & Board' },
   { id: 'chat', label: 'Fan Chat' },
   { id: 'ask', label: 'Ask AI' }
@@ -152,7 +153,7 @@ function Header({ auth, onSignIn, onSignOut, pushEnabled, onTogglePush, pushFeed
   );
 }
 
-function Scoreboard({ match, latestBall, data, loading, isOnline, socketStatus }) {
+function Scoreboard({ match, matchId, latestBall, data, loading, isOnline, socketStatus }) {
   const scorecard = match?.scorecard || {};
   const overs = scorecard.overs
     ?? (latestBall?.scoreSnapshot?.legalBalls !== undefined
@@ -173,6 +174,9 @@ function Scoreboard({ match, latestBall, data, loading, isOnline, socketStatus }
         <div className="match-meta">
           <span className="live-dot" aria-hidden="true" />
           <span>{match?.format || 'T20'} · ALWAYS LIVE</span>
+          {matchId === 'demo' && (
+            <span className="simulated-badge">Simulated Live Feed · 2.8s/ball</span>
+          )}
           <span className="meta-divider">/</span>
           <span className="match-title">{match?.title || `${teamA} vs ${teamB}`}</span>
         </div>
@@ -281,7 +285,12 @@ function LiveFeedPanel({ data, summaries, loading, loadError }) {
                 <span className={`feed-result ${deliveryTone(ball)}`}>{deliveryLabel(ball)}</span>
                 <span className="feed-over">{ball.over}.{ball.ballInOver}</span>
                 <span className="feed-copy">
-                  <strong>{ball.batter || 'Batter'}</strong>
+                  <strong>
+                    {ball.batter || 'Batter'}
+                    <span className={`commentary-source ${ball.commentarySource === 'ai' ? 'ai' : 'fallback'}`}>
+                      {ball.commentarySource === 'ai' ? 'AI' : 'Instant'}
+                    </span>
+                  </strong>
                   <span>{ball.commentary || describeBall(ball)}</span>
                 </span>
                 <span className="feed-total">{ball.totalRuns || 0}</span>
@@ -682,7 +691,10 @@ function AskPanel({ matchId }) {
       {loading && <div className="answer-placeholder skeleton" aria-label="Generating answer" />}
       {answer && !loading && (
         <article className="answer-card" aria-live="polite">
-          <span className="answer-label">MATCH ANSWER</span>
+          <div className="answer-badges">
+            <span className="answer-label">MATCH ANSWER</span>
+            <span className="grounded-badge">Verified against live DB</span>
+          </div>
           <p>{answer}</p>
         </article>
       )}
@@ -744,6 +756,181 @@ function ScorecardSidebar({ match, loading }) {
               </table>
             </div>
           ) : <p className="empty-copy">No bowling figures yet.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ManhattanChart({ overTotals = [] }) {
+  const [activeOver, setActiveOver] = useState(null);
+  const width = 760;
+  const height = 180;
+  const left = 22;
+  const right = 18;
+  const top = 27;
+  const baseline = 143;
+  const plotWidth = width - left - right;
+  const plotHeight = baseline - top;
+  const maxRuns = Math.max(1, ...overTotals.map((item) => Number(item.runs) || 0));
+  const step = overTotals.length ? plotWidth / overTotals.length : plotWidth;
+  const barWidth = Math.min(24, step * 0.62);
+  const active = overTotals[activeOver];
+
+  if (!overTotals.length) {
+    return <p className="empty-copy chart-empty">Over totals will appear as play progresses.</p>;
+  }
+
+  return (
+    <div className="manhattan-chart-wrap">
+      <svg
+        className="manhattan-chart"
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label="Runs scored in each over"
+      >
+        <line x1={left} y1={baseline} x2={width - right} y2={baseline} className="chart-baseline" />
+        {active && (
+          <text x={width / 2} y="14" textAnchor="middle" className="chart-tooltip">
+            Over {Number(active.over) + 1} · {active.runs} {Number(active.runs) === 1 ? 'run' : 'runs'}
+          </text>
+        )}
+        {overTotals.map((item, index) => {
+          const runs = Number(item.runs) || 0;
+          const barHeight = (runs / maxRuns) * plotHeight;
+          const x = left + (step * index) + ((step - barWidth) / 2);
+          const y = baseline - barHeight;
+          const label = `Over ${Number(item.over) + 1}: ${runs} ${runs === 1 ? 'run' : 'runs'}${item.wickets ? `, ${item.wickets} ${item.wickets === 1 ? 'wicket' : 'wickets'}` : ''}`;
+
+          return (
+            <g
+              key={item.over}
+              tabIndex={0}
+              role="img"
+              aria-label={label}
+              onMouseEnter={() => setActiveOver(index)}
+              onMouseLeave={() => setActiveOver(null)}
+              onFocus={() => setActiveOver(index)}
+              onBlur={() => setActiveOver(null)}
+            >
+              <title>{label}</title>
+              <rect
+                x={x}
+                y={y}
+                width={barWidth}
+                height={Math.max(barHeight, 1)}
+                rx="3"
+                className="chart-bar"
+              />
+              {Number(item.wickets) > 0 && (
+                <circle cx={x + (barWidth / 2)} cy={Math.max(top - 5, y - 7)} r="3.5" className="chart-wicket" />
+              )}
+              <text
+                x={x + (barWidth / 2)}
+                y={baseline + 17}
+                textAnchor="middle"
+                className="chart-over-label"
+              >
+                {Number(item.over) + 1}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="chart-axis-caption"><span>OVER</span><span>RUNS</span></div>
+    </div>
+  );
+}
+
+function ScorecardTab({ match, loading }) {
+  const scorecard = match?.scorecard || {};
+  const batting = scorecard.batting || [];
+  const bowling = scorecard.bowling || [];
+  const extras = scorecard.extras || {};
+  const partnership = scorecard.partnership || {};
+  const partnershipNames = partnership.batters?.join(' & ') || 'New partnership';
+
+  return (
+    <section className="surface-card full-scorecard">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">INNINGS {scorecard.innings || match?.currentInnings || 1}</p>
+          <h2>Full scorecard</h2>
+        </div>
+        <span className="scorecard-format">{match?.format || 'T20'}</span>
+      </div>
+      <div className="manhattan-section">
+        <div className="table-section-heading">
+          <p className="table-section-label">MANHATTAN · RUNS PER OVER</p>
+          <span>Hover or focus a bar for exact runs</span>
+        </div>
+        <ManhattanChart overTotals={scorecard.overTotals} />
+      </div>
+      {loading && !match ? (
+        <div className="scorecard-skeleton">
+          <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
+        </div>
+      ) : (
+        <>
+          <p className="table-section-label full-table-label">BATTING</p>
+          {batting.length ? (
+            <div className="table-scroll">
+              <table className="data-table full-scorecard-table batting-table">
+                <thead><tr>
+                  <th scope="col">Batter</th><th scope="col">Status</th><th scope="col">R</th>
+                  <th scope="col">B</th><th scope="col">4s</th><th scope="col">6s</th><th scope="col">SR</th>
+                </tr></thead>
+                <tbody>{batting.map((player) => (
+                  <tr key={player.batter}>
+                    <td className="player-name">{player.batter || 'Batter'}</td>
+                    <td className={player.out ? 'dismissal-status' : 'not-out-status'}>
+                      {player.out ? 'Out' : player.notOut === false ? '—' : 'Not out'}
+                    </td>
+                    <td className="player-runs">{player.runs}</td>
+                    <td>{player.balls}</td>
+                    <td>{player.fours}</td>
+                    <td>{player.sixes}</td>
+                    <td>{Number(player.strikeRate || 0).toFixed(1)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <p className="empty-copy full-scorecard-empty">No batting figures yet.</p>}
+          <p className="table-section-label full-table-label">BOWLING</p>
+          {bowling.length ? (
+            <div className="table-scroll">
+              <table className="data-table full-scorecard-table bowling-table">
+                <thead><tr>
+                  <th scope="col">Bowler</th><th scope="col">O</th><th scope="col">R</th>
+                  <th scope="col">W</th><th scope="col">Econ</th>
+                </tr></thead>
+                <tbody>{bowling.map((player) => (
+                  <tr key={player.bowler}>
+                    <td className="player-name">{player.bowler || 'Bowler'}</td>
+                    <td>{player.overs}</td>
+                    <td>{player.runs}</td>
+                    <td className="player-runs">{player.wickets}</td>
+                    <td>{Number(player.economy || 0).toFixed(2)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <p className="empty-copy full-scorecard-empty">No bowling figures yet.</p>}
+          <div className="scorecard-summary-bar">
+            <article className="scorecard-summary">
+              <span className="summary-bar-label">EXTRAS</span>
+              <strong>{extras.total || 0}</strong>
+              <small>
+                B {extras.byes || 0} · LB {extras.legByes || 0} · W {extras.wides || 0}
+                {' · '}NB {extras.noBalls || 0} · P {extras.penalty || 0}
+              </small>
+            </article>
+            <article className="scorecard-summary">
+              <span className="summary-bar-label">CURRENT PARTNERSHIP</span>
+              <strong>{partnership.runs || 0} <small>runs</small></strong>
+              <small>{partnershipNames} · {partnership.balls || 0} balls</small>
+            </article>
+          </div>
         </>
       )}
     </section>
@@ -916,6 +1103,7 @@ export default function BroadcastApp() {
         />
         <Scoreboard
           match={match}
+          matchId={selectedMatchId}
           latestBall={latestBall}
           data={data}
           loading={loading}
@@ -966,6 +1154,7 @@ export default function BroadcastApp() {
             {activeTab === 'feed' && (
               <LiveFeedPanel data={data} summaries={summaries} loading={loading} loadError={loadError} />
             )}
+            {activeTab === 'scorecard' && <ScorecardTab match={match} loading={loading} />}
             {activeTab === 'predict' && (
               <PredictionPanel
                 matchId={selectedMatchId}

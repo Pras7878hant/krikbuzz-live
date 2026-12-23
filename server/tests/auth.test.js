@@ -74,6 +74,22 @@ describe('authentication and role guards', () => {
     });
   });
 
+  it('signs into the same restricted demo fan account on repeat requests', async () => {
+    const first = await request(app).post('/api/auth/demo');
+    const second = await request(app).post('/api/auth/demo');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.body.user).toMatchObject({
+      id: expect.any(String),
+      name: 'Demo Fan',
+      email: 'demo-fan@krikbuzz.live',
+      role: 'fan'
+    });
+    expect(second.body.user.id).toBe(first.body.user.id);
+    expect(first.body.token).toEqual(expect.any(String));
+  });
+
   it('rejects a bad password', async () => {
     await request(app)
       .post('/api/auth/signup')

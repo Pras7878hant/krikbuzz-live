@@ -8,6 +8,7 @@ export default function AuthModal({ onClose, onAuthenticated }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -33,6 +34,20 @@ export default function AuthModal({ onClose, onAuthenticated }) {
       setError(requestError.message || 'Unable to authenticate right now.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function continueAsDemo() {
+    setError('');
+    setDemoSubmitting(true);
+    try {
+      const result = await postJson('/api/auth/demo', {});
+      onAuthenticated(result);
+      onClose();
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to sign in as a demo fan.');
+    } finally {
+      setDemoSubmitting(false);
     }
   }
 
@@ -62,6 +77,14 @@ export default function AuthModal({ onClose, onAuthenticated }) {
         <p id="auth-description" className="muted-copy">
           Sign in to predict overs, chat with fans and receive wicket alerts.
         </p>
+        <button
+          className="demo-signin-button"
+          type="button"
+          onClick={() => void continueAsDemo()}
+          disabled={submitting || demoSubmitting}
+        >
+          {demoSubmitting ? 'Joining the crowd…' : 'Continue as Demo Fan'}
+        </button>
         <div className="auth-tabs" role="tablist" aria-label="Authentication">
           {['login', 'signup'].map((tab) => (
             <button

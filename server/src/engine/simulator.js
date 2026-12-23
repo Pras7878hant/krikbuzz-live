@@ -376,6 +376,7 @@ export class MatchSimulator extends EventEmitter {
       nonStriker: battingState.nonStriker,
       bowler,
       commentary: this.createCommentary(outcome, battingState.batter, bowler, wicketType),
+      scorecardSnapshot: nextScorecard,
       scoreSnapshot: {
         runs: nextScorecard.runs,
         wickets: nextScorecard.wickets,
