@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import app from '../src/app.js';
 import { askMatch, buildMatchFacts, MATCH_REFUSAL, verifyNumbersGrounded } from '../src/ai/askMatch.js';
-import { generateAndBroadcastCommentary } from '../src/ai/commentary.js';
+import { buildTemplateCommentary, generateAndBroadcastCommentary } from '../src/ai/commentary.js';
 import { generateInningsSummary } from '../src/ai/inningsSummary.js';
 import { generateText } from '../src/ai/router.js';
 import Ball from '../src/models/Ball.js';
@@ -166,6 +166,24 @@ describe('AI provider routing', () => {
 });
 
 describe('async commentary and innings summaries', () => {
+  it('varies broadcast fallback phrases while grounding each in the delivery score', () => {
+    expect(buildTemplateCommentary(makeBall({ seq: 2 }))).toContain('4/0');
+    expect(buildTemplateCommentary(makeBall({
+      seq: 2,
+      runsOffBat: 6,
+      totalRuns: 6,
+      scoreSnapshot: { runs: 10, wickets: 0 }
+    }))).toContain('10/0');
+    expect(buildTemplateCommentary(makeBall({
+      seq: 2,
+      runsOffBat: 0,
+      totalRuns: 0,
+      isWicket: true,
+      wicketType: 'caught',
+      scoreSnapshot: { runs: 4, wickets: 1 }
+    }))).toContain('4/1');
+  });
+
   it('persists and broadcasts deterministic commentary without API keys', async () => {
     const ball = await Ball.create(makeBall());
     pushBall('demo', ball);
@@ -182,7 +200,7 @@ describe('async commentary and innings summaries', () => {
     });
 
     const savedBall = await Ball.findOne({ matchId: 'demo', seq: 1 }).lean();
-    expect(commentary).toBe('A. Batter cracks C. Bowler away for four.');
+    expect(commentary).toBe('A. Batter cracks C. Bowler away for four, taking the score to 4/0.');
     expect(savedBall.commentary).toBe(commentary);
     expect(hub.broadcast).toHaveBeenCalledWith('demo', {
       type: 'commentary',

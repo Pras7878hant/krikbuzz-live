@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { requestApi } from './api.js';
 
-const storageKey = 'krikbuzz-live.match.demo.v1';
+const storagePrefix = 'krikbuzz-live.match.';
 
-function blankData() {
+function storageKey(matchId) {
+  return `${storagePrefix}${matchId}.v1`;
+}
+
+function blankData(matchId = 'demo') {
   return {
+    matchId,
     match: null,
     balls: [],
     lastSeq: 0,
@@ -13,19 +18,20 @@ function blankData() {
   };
 }
 
-function readCachedData() {
+function readCachedData(matchId) {
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    if (!stored || typeof stored !== 'object') return blankData();
+    const stored = JSON.parse(localStorage.getItem(storageKey(matchId)) || 'null');
+    if (!stored || typeof stored !== 'object') return blankData(matchId);
     return {
-      ...blankData(),
+      ...blankData(matchId),
       ...stored,
+      matchId,
       balls: Array.isArray(stored.balls) ? stored.balls.slice(-100) : [],
       leaderboard: Array.isArray(stored.leaderboard) ? stored.leaderboard : [],
       lastSeq: Number.isSafeInteger(stored.lastSeq) ? stored.lastSeq : 0
     };
   } catch {
-    return blankData();
+    return blankData(matchId);
   }
 }
 
@@ -33,7 +39,7 @@ function mergeBalls(existing, incoming) {
   const bySeq = new Map(existing.map((ball) => [Number(ball.seq), ball]));
   for (const ball of incoming) {
     const seq = Number(ball.seq);
-    if (Number.isSafeInteger(seq)) bySeq.set(seq, { ...bySeq.get(seq), ...ball });
+    if (Number.isSafeInteger(seq)) bySeq.set(seq, { ...bySeq.get(seq), ...ball, seq });
   }
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq).slice(-100);
 }
@@ -53,30 +59,41 @@ function formatOvers(legalBalls) {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
 }
 
-function applyBall(previous, ball) {
-  const seq = Number(ball.seq);
-  if (!Number.isSafeInteger(seq) || seq <= previous.lastSeq) return previous;
-  const snapshot = ball.scoreSnapshot || {};
-  const match = previous.match
+function applyBalls(previous, incoming) {
+  const sortedIncoming = [...incoming].sort((a, b) => Number(a.seq) - Number(b.seq));
+  const newest = sortedIncoming.reduce((latest, ball) => (
+    Number.isSafeInteger(Number(ball.seq))
+      && Number(ball.seq) > previous.lastSeq
+      && (!latest || Number(ball.seq) > Number(latest.seq))
+      ? ball
+      : latest
+  ), null);
+  const balls = mergeBalls(previous.balls, sortedIncoming);
+  if (!newest) return { ...previous, balls };
+
+  const seq = Number(newest.seq);
+  const snapshot = newest.scoreSnapshot || {};
+  const currentMatch = previous.match;
+  const match = currentMatch
     ? {
-      ...previous.match,
-      lastSeq: Math.max(Number(previous.match.lastSeq || 0), seq),
-      currentInnings: Number(ball.innings || previous.match.currentInnings),
+      ...currentMatch,
+      lastSeq: Math.max(Number(currentMatch.lastSeq || 0), seq),
+      currentInnings: Number(newest.innings || currentMatch.currentInnings),
       scorecard: {
-        ...previous.match.scorecard,
-        runs: Number(snapshot.runs ?? previous.match.scorecard?.runs ?? 0),
-        wickets: Number(snapshot.wickets ?? previous.match.scorecard?.wickets ?? 0),
-        legalBalls: Number(snapshot.legalBalls ?? previous.match.scorecard?.legalBalls ?? 0),
-        overs: formatOvers(Number(snapshot.legalBalls ?? previous.match.scorecard?.legalBalls ?? 0)),
-        runRate: Number(snapshot.runRate ?? previous.match.scorecard?.runRate ?? 0)
+        ...currentMatch.scorecard,
+        runs: Number(snapshot.runs ?? currentMatch.scorecard?.runs ?? 0),
+        wickets: Number(snapshot.wickets ?? currentMatch.scorecard?.wickets ?? 0),
+        legalBalls: Number(snapshot.legalBalls ?? currentMatch.scorecard?.legalBalls ?? 0),
+        overs: formatOvers(Number(snapshot.legalBalls ?? currentMatch.scorecard?.legalBalls ?? 0)),
+        runRate: Number(snapshot.runRate ?? currentMatch.scorecard?.runRate ?? 0)
       }
     }
-    : previous.match;
+    : currentMatch;
 
   return {
     ...previous,
     match,
-    balls: mergeBalls(previous.balls, [ball]),
+    balls,
     lastSeq: seq,
     lastSyncedAt: new Date().toISOString()
   };
@@ -94,7 +111,9 @@ function applyCommentary(previous, event) {
 }
 
 export function useMatchData() {
-  const [data, setData] = useState(readCachedData);
+  const [selectedMatchId, setSelectedMatchId] = useState('demo');
+  const [matches, setMatches] = useState([]);
+  const [data, setData] = useState(() => readCachedData('demo'));
   const [summaries, setSummaries] = useState([]);
   const [messages, setMessages] = useState([]);
   const [isOnline, setIsOnline] = useState(
@@ -103,13 +122,39 @@ export function useMatchData() {
   const [socketStatus, setSocketStatus] = useState('connecting');
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
-  const dataRef = useRef(data);
+  const lastAppliedSeqRef = useRef(data.lastSeq);
+  const pendingBallsRef = useRef([]);
+  const animationFrameRef = useRef(null);
   const socketRef = useRef(null);
-  dataRef.current = data;
+
+  function flushPendingBalls() {
+    if (animationFrameRef.current !== null) {
+      window.cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    const pending = pendingBallsRef.current;
+    if (!pending.length) return;
+    pendingBallsRef.current = [];
+    setData((previous) => applyBalls(previous, pending));
+  }
+
+  useEffect(() => {
+    const cached = readCachedData(selectedMatchId);
+    if (animationFrameRef.current !== null) {
+      window.cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    pendingBallsRef.current = [];
+    lastAppliedSeqRef.current = cached.lastSeq;
+    setData(cached);
+    setSummaries([]);
+    setMessages([]);
+    setLoadError('');
+  }, [selectedMatchId]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({
+      localStorage.setItem(storageKey(data.matchId), JSON.stringify({
         match: data.match,
         balls: data.balls.slice(-100),
         lastSeq: data.lastSeq,
@@ -139,46 +184,47 @@ export function useMatchData() {
     }
 
     let active = true;
-    const cursor = Math.max(0, dataRef.current.lastSeq - 100);
+    const matchId = encodeURIComponent(selectedMatchId);
+    const cursor = Math.max(0, lastAppliedSeqRef.current - 100);
     const requests = [
       requestApi('/api/matches'),
-      requestApi(`/api/matches/demo/balls?since=${cursor}`),
-      requestApi('/api/matches/demo/leaderboard'),
-      requestApi('/api/matches/demo/summaries'),
-      requestApi('/api/matches/demo/chat')
+      requestApi(`/api/matches/${matchId}/balls?since=${cursor}`),
+      requestApi(`/api/matches/${matchId}/leaderboard`),
+      requestApi(`/api/matches/${matchId}/summaries`),
+      requestApi(`/api/matches/${matchId}/chat`)
     ];
 
     Promise.allSettled(requests).then((results) => {
       if (!active) return;
       const [matchesResult, ballsResult, leaderboardResult, summariesResult, chatResult] = results;
       if (matchesResult.status === 'fulfilled') {
-        const match = matchesResult.value.matches?.find(
-          (item) => item.id === 'demo' || item._id === 'demo'
+        const availableMatches = matchesResult.value.matches || [];
+        setMatches(availableMatches);
+        const match = availableMatches.find(
+          (item) => item.id === selectedMatchId || item._id === selectedMatchId
         );
         if (match) {
-          setData((previous) => ({
-            ...previous,
-            match,
-            lastSeq: Math.max(
-              previous.lastSeq,
-              ...previous.balls.map((ball) => Number(ball.seq) || 0)
-            ),
-            lastSyncedAt: new Date().toISOString()
-          }));
+          setData((previous) => {
+            if (previous.matchId !== selectedMatchId) return previous;
+            const scorecard = Number(match.lastSeq || 0) < previous.lastSeq
+              ? previous.match?.scorecard
+              : match.scorecard;
+            return {
+              ...previous,
+              match: { ...match, scorecard: scorecard || match.scorecard },
+              lastSyncedAt: new Date().toISOString()
+            };
+          });
         }
       }
       if (ballsResult.status === 'fulfilled') {
         const incoming = ballsResult.value.balls || [];
-        setData((previous) => {
-          const balls = mergeBalls(previous.balls, incoming);
-          const latestSeq = balls.reduce((max, ball) => Math.max(max, Number(ball.seq) || 0), 0);
-          return {
-            ...previous,
-            balls,
-            lastSeq: Math.max(previous.lastSeq, latestSeq),
-            lastSyncedAt: new Date().toISOString()
-          };
-        });
+        const latestSeq = incoming.reduce(
+          (max, ball) => Math.max(max, Number(ball.seq) || 0),
+          0
+        );
+        lastAppliedSeqRef.current = Math.max(lastAppliedSeqRef.current, latestSeq);
+        setData((previous) => applyBalls(previous, incoming));
       }
       if (leaderboardResult.status === 'fulfilled') {
         setData((previous) => ({
@@ -203,7 +249,7 @@ export function useMatchData() {
     return () => {
       active = false;
     };
-  }, [isOnline]);
+  }, [isOnline, selectedMatchId]);
 
   useEffect(() => {
     if (!isOnline) {
@@ -220,11 +266,11 @@ export function useMatchData() {
 
     const connect = () => {
       if (!active || !navigator.onLine) return;
-      const cursor = dataRef.current.lastSeq;
+      const cursor = lastAppliedSeqRef.current;
       setSocketStatus(retry === 0 ? 'connecting' : 'reconnecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(
-        `${protocol}//${window.location.host}/ws?matchId=demo&since=${cursor}`
+        `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(selectedMatchId)}&since=${cursor}`
       );
       socketRef.current = socket;
 
@@ -236,8 +282,16 @@ export function useMatchData() {
         try {
           const event = JSON.parse(frame.data);
           if (event.type === 'ball') {
-            setData((previous) => applyBall(previous, event));
+            if (event.matchId && event.matchId !== selectedMatchId) return;
+            const seq = Number(event.seq);
+            if (!Number.isSafeInteger(seq) || seq <= lastAppliedSeqRef.current) return;
+            lastAppliedSeqRef.current = seq;
+            pendingBallsRef.current.push(event);
+            if (animationFrameRef.current === null) {
+              animationFrameRef.current = window.requestAnimationFrame(flushPendingBalls);
+            }
           } else if (event.type === 'commentary') {
+            flushPendingBalls();
             setData((previous) => applyCommentary(previous, event));
           } else if (event.type === 'leaderboard') {
             setData((previous) => ({ ...previous, leaderboard: event.leaderboard || [] }));
@@ -266,13 +320,21 @@ export function useMatchData() {
     return () => {
       active = false;
       window.clearTimeout(reconnectTimer);
+      if (animationFrameRef.current !== null) {
+        window.cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+      pendingBallsRef.current = [];
       socket?.close(1000, 'Client reconnecting');
       if (socketRef.current === socket) socketRef.current = null;
     };
-  }, [isOnline]);
+  }, [isOnline, selectedMatchId]);
 
   return {
     data,
+    matches,
+    selectedMatchId,
+    setSelectedMatchId,
     isOnline,
     socketStatus,
     loadError,

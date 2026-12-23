@@ -76,6 +76,11 @@ async function generateWithGemini({
     : null;
 }
 
+function safeErrorMessage(error, apiKey) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replaceAll(apiKey, '[redacted]').slice(0, 180);
+}
+
 export async function generateText({
   task,
   systemPrompt = '',
@@ -88,6 +93,7 @@ export async function generateText({
   if (!plan) return null;
 
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
+  let groqFailure;
   if (groqApiKey) {
     try {
       const text = await generateWithGroq({
@@ -100,15 +106,17 @@ export async function generateText({
         jsonMode
       });
       if (text) return text;
-    } catch {
-      console.warn('Groq text generation failed; trying Gemini fallback.');
+      groqFailure = 'returned no text';
+    } catch (error) {
+      groqFailure = safeErrorMessage(error, groqApiKey);
     }
   }
 
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+  let geminiFailure;
   if (geminiApiKey) {
     try {
-      return await generateWithGemini({
+      const text = await generateWithGemini({
         apiKey: geminiApiKey,
         model: plan.geminiModel,
         systemPrompt,
@@ -117,9 +125,15 @@ export async function generateText({
         timeoutMs,
         jsonMode
       });
-    } catch {
-      console.warn('Gemini text generation failed; using a deterministic fallback.');
+      if (text) return text;
+      geminiFailure = 'returned no text';
+    } catch (error) {
+      geminiFailure = safeErrorMessage(error, geminiApiKey);
     }
+  }
+
+  if (groqFailure && geminiFailure) {
+    console.warn(`AI text generation failed for both providers (${task}); Groq: ${groqFailure}; Gemini: ${geminiFailure}.`);
   }
 
   return null;

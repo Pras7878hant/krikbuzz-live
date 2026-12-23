@@ -308,6 +308,67 @@ button:disabled {
   box-shadow: 0 18px 45px rgb(0 0 0 / 20%);
 }
 
+.match-switcher {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 9px 1px 1px;
+  scrollbar-width: thin;
+  scrollbar-color: #3f3f46 transparent;
+}
+
+.match-switcher-item {
+  display: inline-flex;
+  min-height: 32px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid #27272a;
+  border-radius: 9px;
+  background: #111113;
+  color: #a1a1aa;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.match-switcher-item.selected {
+  border-color: rgb(52 211 153 / 38%);
+  background: rgb(6 78 59 / 24%);
+  color: #d1fae5;
+}
+
+.match-switcher-item small {
+  color: #71717a;
+  font-size: 8px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.match-switcher-item.selected small {
+  color: #6ee7b7;
+}
+
+.match-switcher-vs {
+  color: #71717a;
+  font-weight: 500;
+}
+
+.match-switcher-status {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #71717a;
+}
+
+.match-switcher-status.live {
+  background: #34d399;
+  box-shadow: 0 0 8px rgb(52 211 153 / 55%);
+}
+
 .scoreboard-topline {
   display: flex;
   min-height: 37px;

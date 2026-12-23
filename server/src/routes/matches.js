@@ -9,13 +9,16 @@ const router = express.Router();
 
 router.get('/', async (_req, res, next) => {
   try {
-    const matches = await Match.find({}).sort({ updatedAt: -1 }).lean();
+    const matches = await Match.find({}).sort({ _id: 1 }).lean();
+    matches.sort((a, b) => (a._id === 'demo' ? -1 : b._id === 'demo' ? 1 : 0));
     const responseMatches = await Promise.all(matches.map(async (match) => {
       const balls = await Ball.find({
         matchId: match._id,
         cycleNumber: match.cycleNumber
       }).sort({ seq: 1 }).lean();
-      const scorecard = computeScorecard(balls, match.currentInnings);
+      const scorecard = balls.length || match.status === 'live'
+        ? computeScorecard(balls, match.currentInnings)
+        : match.scorecard;
 
       return {
         ...match,

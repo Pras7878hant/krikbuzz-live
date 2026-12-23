@@ -234,6 +234,30 @@ function Scoreboard({ match, latestBall, data, loading, isOnline, socketStatus }
   );
 }
 
+function MatchSwitcher({ matches, selectedMatchId, onSelect }) {
+  if (!matches.length) return null;
+  return (
+    <nav className="match-switcher" aria-label="Choose a match">
+      {matches.map((match) => {
+        const id = match.id || match._id;
+        return (
+          <button
+            className={id === selectedMatchId ? 'match-switcher-item selected' : 'match-switcher-item'}
+            type="button"
+            key={id}
+            aria-pressed={id === selectedMatchId}
+            onClick={() => onSelect(id)}
+          >
+            <span className={`match-switcher-status ${match.status === 'live' ? 'live' : ''}`} />
+            <span>{match.teams?.a} <span className="match-switcher-vs">vs</span> {match.teams?.b}</span>
+            <small>{match.status}</small>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 function LiveFeedPanel({ data, summaries, loading, loadError }) {
   const balls = [...data.balls].reverse();
   return (
@@ -301,7 +325,7 @@ function LiveFeedPanel({ data, summaries, loading, loadError }) {
   );
 }
 
-function PredictionPanel({ match, latestBall, leaderboard, auth, onSignIn }) {
+function PredictionPanel({ matchId, match, latestBall, leaderboard, auth, onSignIn }) {
   const innings = match?.currentInnings || 1;
   const nextOver = latestBall && Number(latestBall.innings) === innings
     ? Number(latestBall.over) + 1
@@ -311,7 +335,7 @@ function PredictionPanel({ match, latestBall, leaderboard, auth, onSignIn }) {
 
   useEffect(() => {
     setPrediction(null);
-  }, [innings, nextOver]);
+  }, [matchId, innings, nextOver]);
 
   async function submit(bucket) {
     if (!auth) {
@@ -325,7 +349,7 @@ function PredictionPanel({ match, latestBall, leaderboard, auth, onSignIn }) {
     setPrediction(null);
     try {
       await postJson(
-        `/api/matches/demo/predictions`,
+        `/api/matches/${encodeURIComponent(matchId)}/predictions`,
         { innings, over: nextOver, bucket },
         auth.token
       );
@@ -416,7 +440,7 @@ function PredictionPanel({ match, latestBall, leaderboard, auth, onSignIn }) {
   );
 }
 
-function ChatPanel({ messages, setMessages, auth, onSignIn }) {
+function ChatPanel({ matchId, messages, setMessages, auth, onSignIn }) {
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState('');
   const [sending, setSending] = useState(false);
@@ -439,7 +463,11 @@ function ChatPanel({ messages, setMessages, auth, onSignIn }) {
     setFeedback('');
     setSending(true);
     try {
-      const result = await postJson('/api/matches/demo/chat', { text: cleanText }, auth.token);
+      const result = await postJson(
+        `/api/matches/${encodeURIComponent(matchId)}/chat`,
+        { text: cleanText },
+        auth.token
+      );
       setMessages((previous) => [
         ...previous.filter((message) => (message.id || message._id) !== result.message.id),
         result.message
@@ -511,7 +539,7 @@ function ChatPanel({ messages, setMessages, auth, onSignIn }) {
   );
 }
 
-function AskPanel() {
+function AskPanel({ matchId }) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
@@ -540,7 +568,10 @@ function AskPanel() {
     setAnswer('');
     setLoading(true);
     try {
-      const result = await postJson('/api/matches/demo/ask', { question: cleanQuestion });
+      const result = await postJson(
+        `/api/matches/${encodeURIComponent(matchId)}/ask`,
+        { question: cleanQuestion }
+      );
       setAnswer(result.answer);
     } catch (requestError) {
       setError(requestError.message || 'Ask the Match is unavailable right now.');
@@ -719,10 +750,10 @@ function ScorecardSidebar({ match, loading }) {
   );
 }
 
-function AdminBar({ auth }) {
+function AdminBar({ auth, matchId }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  if (auth?.user?.role !== 'admin') return null;
+  if (auth?.user?.role !== 'admin' || matchId !== 'demo') return null;
 
   async function trigger(action) {
     setBusy(true);
@@ -755,6 +786,9 @@ function AdminBar({ auth }) {
 export default function BroadcastApp() {
   const {
     data,
+    matches,
+    selectedMatchId,
+    setSelectedMatchId,
     isOnline,
     socketStatus,
     loadError,
@@ -832,7 +866,7 @@ export default function BroadcastApp() {
       await postJson('/api/push/subscribe', {
         endpoint: subscription.endpoint,
         keys: serialized.keys,
-        matchId: 'demo'
+        matchId: selectedMatchId
       }, auth.token);
       setPushEnabled(true);
       setPushFeedback('Wicket alerts are on.');
@@ -875,6 +909,11 @@ export default function BroadcastApp() {
           onTogglePush={() => void togglePush()}
           pushFeedback={pushFeedback}
         />
+        <MatchSwitcher
+          matches={matches}
+          selectedMatchId={selectedMatchId}
+          onSelect={setSelectedMatchId}
+        />
         <Scoreboard
           match={match}
           latestBall={latestBall}
@@ -893,7 +932,7 @@ export default function BroadcastApp() {
       )}
       {loadError && isOnline && <div className="inline-notice" role="status">{loadError}</div>}
       <div className="screen-reader-only" aria-live="assertive">{wicketAnnouncement}</div>
-      <AdminBar auth={auth} />
+      <AdminBar auth={auth} matchId={selectedMatchId} />
 
       <main className="broadcast-layout">
         <section className="primary-column" aria-label="Match interaction panels">
@@ -929,6 +968,7 @@ export default function BroadcastApp() {
             )}
             {activeTab === 'predict' && (
               <PredictionPanel
+                matchId={selectedMatchId}
                 match={match}
                 latestBall={latestBall}
                 leaderboard={data.leaderboard}
@@ -938,13 +978,14 @@ export default function BroadcastApp() {
             )}
             {activeTab === 'chat' && (
               <ChatPanel
+                matchId={selectedMatchId}
                 messages={messages}
                 setMessages={setMessages}
                 auth={auth}
                 onSignIn={() => setAuthOpen(true)}
               />
             )}
-            {activeTab === 'ask' && <AskPanel />}
+            {activeTab === 'ask' && <AskPanel matchId={selectedMatchId} />}
           </div>
         </section>
 

@@ -102,6 +102,7 @@ export class MatchSimulator extends EventEmitter {
   }
 
   async start() {
+    if (this.timer) return;
     await this.ensureInitialized();
     if (this.timer) return;
 

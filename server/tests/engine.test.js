@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
@@ -185,10 +185,28 @@ describe('match and simulator integration', () => {
     expect(nextBall).toMatchObject({ seq: firstBall.seq + 1, cycleNumber: 2, innings: 1 });
   });
 
+  it('creates only one automatic interval when start is called concurrently', async () => {
+    const matchSimulator = new MatchSimulator({ intervalMs: 100000 });
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval');
+
+    try {
+      await Promise.all([matchSimulator.start(), matchSimulator.start(), matchSimulator.start()]);
+      expect(intervalSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      await matchSimulator.stop();
+      intervalSpy.mockRestore();
+    }
+  });
+
   it('returns the demo match with its live scorecard', async () => {
     const response = await request(app).get('/api/matches');
 
     expect(response.status).toBe(200);
+    expect(response.body.matches.map((match) => match.id)).toEqual([
+      'demo',
+      'eng-sa-t20',
+      'nz-pak-odi'
+    ]);
     expect(response.body.matches).toContainEqual(expect.objectContaining({
       id: 'demo',
       _id: 'demo',
@@ -196,6 +214,15 @@ describe('match and simulator integration', () => {
       lastSeq: 0,
       scorecard: expect.objectContaining({ innings: 1, runs: 0, legalBalls: 0 })
     }));
+    expect(response.body.matches[2]).toMatchObject({
+      status: 'completed',
+      scorecard: expect.objectContaining({
+        runs: 289,
+        wickets: 7,
+        overs: '50.0',
+        runRate: 5.78
+      })
+    });
   });
 
   it('returns balls after the requested sequence in ascending order', async () => {
