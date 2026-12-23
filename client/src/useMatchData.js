@@ -116,6 +116,7 @@ export function useMatchData() {
   const [data, setData] = useState(() => readCachedData('demo'));
   const [summaries, setSummaries] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [syncedMatchId, setSyncedMatchId] = useState(null);
   const [isOnline, setIsOnline] = useState(
     () => typeof navigator === 'undefined' || navigator.onLine
   );
@@ -124,13 +125,13 @@ export function useMatchData() {
   const [loading, setLoading] = useState(true);
   const lastAppliedSeqRef = useRef(data.lastSeq);
   const pendingBallsRef = useRef([]);
-  const animationFrameRef = useRef(null);
+  const pendingBallsTimerRef = useRef(null);
   const socketRef = useRef(null);
 
   function flushPendingBalls() {
-    if (animationFrameRef.current !== null) {
-      window.cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = null;
+    if (pendingBallsTimerRef.current !== null) {
+      window.clearTimeout(pendingBallsTimerRef.current);
+      pendingBallsTimerRef.current = null;
     }
     const pending = pendingBallsRef.current;
     if (!pending.length) return;
@@ -140,12 +141,13 @@ export function useMatchData() {
 
   useEffect(() => {
     const cached = readCachedData(selectedMatchId);
-    if (animationFrameRef.current !== null) {
-      window.cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = null;
+    if (pendingBallsTimerRef.current !== null) {
+      window.clearTimeout(pendingBallsTimerRef.current);
+      pendingBallsTimerRef.current = null;
     }
     pendingBallsRef.current = [];
     lastAppliedSeqRef.current = cached.lastSeq;
+    setSyncedMatchId(null);
     setData(cached);
     setSummaries([]);
     setMessages([]);
@@ -185,46 +187,62 @@ export function useMatchData() {
 
     let active = true;
     const matchId = encodeURIComponent(selectedMatchId);
-    const cursor = Math.max(0, lastAppliedSeqRef.current - 100);
-    const requests = [
-      requestApi('/api/matches'),
-      requestApi(`/api/matches/${matchId}/balls?since=${cursor}`),
-      requestApi(`/api/matches/${matchId}/leaderboard`),
-      requestApi(`/api/matches/${matchId}/summaries`),
-      requestApi(`/api/matches/${matchId}/chat`)
-    ];
-
-    Promise.allSettled(requests).then((results) => {
+    (async () => {
+      let matchesResult;
+      try {
+        matchesResult = { status: 'fulfilled', value: await requestApi('/api/matches') };
+      } catch (reason) {
+        matchesResult = { status: 'rejected', reason };
+      }
       if (!active) return;
-      const [matchesResult, ballsResult, leaderboardResult, summariesResult, chatResult] = results;
+
+      let currentMatch = null;
       if (matchesResult.status === 'fulfilled') {
         const availableMatches = matchesResult.value.matches || [];
         setMatches(availableMatches);
-        const match = availableMatches.find(
+        currentMatch = availableMatches.find(
           (item) => item.id === selectedMatchId || item._id === selectedMatchId
         );
-        if (match) {
+        if (currentMatch) {
           setData((previous) => {
             if (previous.matchId !== selectedMatchId) return previous;
-            const scorecard = Number(match.lastSeq || 0) < previous.lastSeq
+            const scorecard = Number(currentMatch.lastSeq || 0) < previous.lastSeq
               ? previous.match?.scorecard
-              : match.scorecard;
+              : currentMatch.scorecard;
             return {
               ...previous,
-              match: { ...match, scorecard: scorecard || match.scorecard },
+              match: { ...currentMatch, scorecard: scorecard || currentMatch.scorecard },
               lastSyncedAt: new Date().toISOString()
             };
           });
         }
       }
+
+      const snapshotSeq = Number(currentMatch?.lastSeq);
+      const cursor = Number.isSafeInteger(snapshotSeq)
+        ? Math.max(0, snapshotSeq - 100)
+        : Math.max(0, lastAppliedSeqRef.current - 100);
+      const results = await Promise.allSettled([
+        requestApi(`/api/matches/${matchId}/balls?since=${cursor}`),
+        requestApi(`/api/matches/${matchId}/leaderboard`),
+        requestApi(`/api/matches/${matchId}/summaries`),
+        requestApi(`/api/matches/${matchId}/chat`)
+      ]);
+      if (!active) return;
+      const [ballsResult, leaderboardResult, summariesResult, chatResult] = results;
       if (ballsResult.status === 'fulfilled') {
         const incoming = ballsResult.value.balls || [];
         const latestSeq = incoming.reduce(
           (max, ball) => Math.max(max, Number(ball.seq) || 0),
           0
         );
-        lastAppliedSeqRef.current = Math.max(lastAppliedSeqRef.current, latestSeq);
+        lastAppliedSeqRef.current = Math.max(
+          Number.isSafeInteger(snapshotSeq) ? snapshotSeq : 0,
+          latestSeq
+        );
         setData((previous) => applyBalls(previous, incoming));
+      } else if (Number.isSafeInteger(snapshotSeq)) {
+        lastAppliedSeqRef.current = snapshotSeq;
       }
       if (leaderboardResult.status === 'fulfilled') {
         setData((previous) => ({
@@ -244,6 +262,13 @@ export function useMatchData() {
         setLoadError('');
       }
       setLoading(false);
+      setSyncedMatchId(selectedMatchId);
+    })().catch((error) => {
+      if (!active) return;
+      console.error('Unable to synchronize live match data:', error);
+      setLoadError('Live match data is unavailable. Showing your last saved snapshot.');
+      setLoading(false);
+      setSyncedMatchId(selectedMatchId);
     });
 
     return () => {
@@ -256,6 +281,10 @@ export function useMatchData() {
       socketRef.current?.close();
       socketRef.current = null;
       setSocketStatus('offline');
+      return undefined;
+    }
+    if (syncedMatchId !== selectedMatchId) {
+      setSocketStatus('connecting');
       return undefined;
     }
 
@@ -287,8 +316,8 @@ export function useMatchData() {
             if (!Number.isSafeInteger(seq) || seq <= lastAppliedSeqRef.current) return;
             lastAppliedSeqRef.current = seq;
             pendingBallsRef.current.push(event);
-            if (animationFrameRef.current === null) {
-              animationFrameRef.current = window.requestAnimationFrame(flushPendingBalls);
+            if (pendingBallsTimerRef.current === null) {
+              pendingBallsTimerRef.current = window.setTimeout(flushPendingBalls, 80);
             }
           } else if (event.type === 'commentary') {
             flushPendingBalls();
@@ -320,15 +349,11 @@ export function useMatchData() {
     return () => {
       active = false;
       window.clearTimeout(reconnectTimer);
-      if (animationFrameRef.current !== null) {
-        window.cancelAnimationFrame(animationFrameRef.current);
-        animationFrameRef.current = null;
-      }
-      pendingBallsRef.current = [];
+      flushPendingBalls();
       socket?.close(1000, 'Client reconnecting');
       if (socketRef.current === socket) socketRef.current = null;
     };
-  }, [isOnline, selectedMatchId]);
+  }, [isOnline, selectedMatchId, syncedMatchId]);
 
   return {
     data,

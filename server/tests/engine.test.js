@@ -5,6 +5,7 @@ import request from 'supertest';
 import app from '../src/app.js';
 import Ball from '../src/models/Ball.js';
 import Match from '../src/models/Match.js';
+import SimulatorLease from '../src/models/SimulatorLease.js';
 import User from '../src/models/User.js';
 import { connectDB } from '../src/db.js';
 import { seedDefaults } from '../src/seed.js';
@@ -105,7 +106,11 @@ describe('match and simulator integration', () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([Ball.deleteMany({}), User.deleteMany({})]);
+    await Promise.all([
+      Ball.deleteMany({}),
+      User.deleteMany({}),
+      SimulatorLease.deleteMany({})
+    ]);
     await seedDefaults();
     await Match.updateOne(
       { _id: 'demo' },
@@ -195,6 +200,21 @@ describe('match and simulator integration', () => {
     } finally {
       await matchSimulator.stop();
       intervalSpy.mockRestore();
+    }
+  });
+
+  it('allows only one simulator instance to generate scheduled balls', async () => {
+    const first = new MatchSimulator();
+    const second = new MatchSimulator();
+    try {
+      await Promise.all([first.runScheduledBall(), second.runScheduledBall()]);
+      expect(await Ball.countDocuments({ matchId: 'demo' })).toBe(1);
+      expect(await SimulatorLease.countDocuments({
+        _id: 'demo',
+        owner: { $in: [first.instanceId, second.instanceId] }
+      })).toBe(1);
+    } finally {
+      await Promise.all([first.stop(), second.stop()]);
     }
   });
 

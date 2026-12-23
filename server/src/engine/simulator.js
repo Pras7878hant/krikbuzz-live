@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import Ball from '../models/Ball.js';
 import Match from '../models/Match.js';
+import SimulatorLease from '../models/SimulatorLease.js';
 import { computeScorecard } from './scorecard.js';
 
 const teams = {
@@ -51,6 +53,8 @@ const outcomes = [
 ];
 
 const supportedActions = new Set(['ball', 'wicket', 'six', 'pause', 'resume', 'reset']);
+const simulatorLeaseId = 'demo';
+const simulatorLeaseDurationMs = 10_000;
 
 function simulatorError(message, statusCode) {
   return Object.assign(new Error(message), { statusCode });
@@ -80,6 +84,8 @@ export class MatchSimulator extends EventEmitter {
     this.running = false;
     this.timer = null;
     this.pendingAction = Promise.resolve();
+    this.instanceId = randomUUID();
+    this.scheduledActionRunning = false;
   }
 
   async loadState() {
@@ -108,10 +114,72 @@ export class MatchSimulator extends EventEmitter {
 
     this.running = true;
     this.timer = setInterval(() => {
-      this.triggerAction('demo', 'ball')
+      void this.runScheduledBall()
         .catch((error) => this.emit('simulatorError', error));
     }, this.intervalMs);
     this.timer.unref?.();
+  }
+
+  async claimSimulatorLease() {
+    const now = new Date();
+    try {
+      const lease = await SimulatorLease.findOneAndUpdate(
+        {
+          _id: simulatorLeaseId,
+          paused: { $ne: true },
+          $or: [
+            { leaseUntil: { $lte: now } },
+            { owner: this.instanceId },
+            { leaseUntil: { $exists: false } }
+          ]
+        },
+        {
+          $set: {
+            owner: this.instanceId,
+            leaseUntil: new Date(now.getTime() + simulatorLeaseDurationMs)
+          },
+          $setOnInsert: { _id: simulatorLeaseId }
+        },
+        { upsert: true, returnDocument: 'after' }
+      ).lean();
+      return lease?.owner === this.instanceId;
+    } catch (error) {
+      if (error?.code === 11000) return false;
+      throw error;
+    }
+  }
+
+  async runScheduledBall() {
+    if (this.scheduledActionRunning) return;
+    this.scheduledActionRunning = true;
+    try {
+      if (await this.claimSimulatorLease()) {
+        await this.triggerAction('demo', 'ball');
+      }
+    } finally {
+      this.scheduledActionRunning = false;
+    }
+  }
+
+  async setSimulatorPaused(paused) {
+    await SimulatorLease.updateOne(
+      { _id: simulatorLeaseId },
+      {
+        $set: {
+          paused,
+          ...(paused ? { leaseUntil: new Date(0) } : {})
+        },
+        $setOnInsert: { _id: simulatorLeaseId }
+      },
+      { upsert: true }
+    );
+  }
+
+  async releaseSimulatorLease() {
+    await SimulatorLease.updateOne(
+      { _id: simulatorLeaseId, owner: this.instanceId },
+      { $set: { leaseUntil: new Date(0), owner: null } }
+    );
   }
 
   pause() {
@@ -123,6 +191,7 @@ export class MatchSimulator extends EventEmitter {
   async stop() {
     this.pause();
     await this.pendingAction;
+    await this.releaseSimulatorLease();
   }
 
   async triggerAction(matchId, action = 'ball') {
@@ -132,9 +201,11 @@ export class MatchSimulator extends EventEmitter {
 
     if (action === 'pause') {
       this.pause();
+      await this.setSimulatorPaused(true);
       return { status: 'paused' };
     }
     if (action === 'resume') {
+      await this.setSimulatorPaused(false);
       await this.start();
       return { status: 'running' };
     }
