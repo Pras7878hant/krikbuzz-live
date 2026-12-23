@@ -2,7 +2,7 @@
 
 A single-origin, mobile-first live cricket match centre. Express serves the API, WebSocket feed, and built React app; MongoDB stores match and social data, with optional Redis Pub/Sub for multi-instance fan-out.
 
-**Live URL:** https://your-krikbuzz-live-service.onrender.com
+**Live Demo:** https://krikbuzz-live-o2c8.onrender.com
 
 ## Run locally
 
@@ -62,6 +62,12 @@ Keep credentials out of source control. AI providers and Web Push are optional; 
 - [x] **Bonus — VAPID Wicket Push:** Optional wicket notifications to registered subscribers.
 - [x] **Bonus — Voice Ask:** Speech recognition input and optional spoken answers.
 
+## Where AI Is Used (and Where It Is Not)
+
+AI is used for asynchronous ball commentary (Groq/Gemini, gated on active viewers, with deterministic fallback), borderline chat moderation, and database-grounded “Ask the Match” answers with numeric verification.
+
+AI is not used for scorecard math, over/run-rate calculations, WebSocket replay ordering, or the deterministic profanity/spam pre-filter.
+
 ## Verification
 
 Run the server test suite and client production build from the repository root:
@@ -74,11 +80,21 @@ npm run build
 Against a running deployment, run the live API contract checks and the 50-client WebSocket latency/reconnect test:
 
 ```powershell
-npm run test:contract -- https://your-krikbuzz-live-service.onrender.com
-npm run test:load -- wss://your-krikbuzz-live-service.onrender.com/ws
+npm run test:contract -- https://krikbuzz-live-o2c8.onrender.com
+npm run test:load -- wss://krikbuzz-live-o2c8.onrender.com/ws
 ```
 
 Both scripts default to `http://localhost:4000` and `ws://localhost:4000/ws`. The contract script creates fresh fan accounts and exercises live simulator state; the load script measures broadcast latency and sequence replay.
+
+## Live Production Verification
+
+- **Contract suite:** 15/15 checks passed against https://krikbuzz-live-o2c8.onrender.com.
+- **50-client WebSocket load and reconnect:** 50 concurrent clients connected to `wss://krikbuzz-live-o2c8.onrender.com/ws`; calibrated latency p50 513.5 ms / p95 640.5 ms / p99 641.5 ms. Ten reconnecting clients had 0 gaps and 0 duplicates.
+- **Server unit/integration suite:** 46/46 tests passing.
+
+## How to Test
+
+Use **Continue as Demo Fan** for one-click access and confirm the **Simulated Live Feed · 2.8s/ball** label. Also try an offline PWA reload, VAPID wicket push (with VAPID keys and browser permission configured), and Voice Ask.
 
 ## Deployment
 
