@@ -33,7 +33,13 @@ export async function buildMatchFacts(matchId) {
     matchId,
     cycleNumber: match.cycleNumber
   }).sort({ seq: 1 }).lean();
-  const scorecard = computeScorecard(balls, match.currentInnings);
+  const hasStoredScorecard = match.status === 'completed'
+    && balls.length === 0
+    && match.scorecard
+    && Object.keys(match.scorecard).length > 0;
+  const scorecard = hasStoredScorecard
+    ? match.scorecard
+    : computeScorecard(balls, match.currentInnings);
   const currentInningsBalls = balls.filter(
     (ball) => Number(ball.innings) === Number(match.currentInnings)
   );
@@ -71,9 +77,12 @@ export async function buildMatchFacts(matchId) {
     bowling,
     topScorer: batting[0] || null,
     topWicketTaker,
-    overTotals: [...overMap.values()].sort((a, b) => a.over - b.over),
+    overTotals: currentInningsBalls.length
+      ? [...overMap.values()].sort((a, b) => a.over - b.over)
+      : scorecard.overTotals || [],
     last12Balls: balls.slice(-12).map(ballFacts),
-    ballCount: balls.length
+    ballCount: balls.length,
+    hasStoredScorecard: Boolean(hasStoredScorecard)
   };
 }
 
@@ -153,7 +162,9 @@ export async function askMatch(matchId, question, { llmGenerator = generateText 
 
   const matchFacts = await buildMatchFacts(matchId);
   if (!matchFacts) return MATCH_REFUSAL;
-  if (matchFacts.ballCount === 0) return 'The match has not started yet.';
+  if (matchFacts.ballCount === 0 && !matchFacts.hasStoredScorecard) {
+    return 'The match has not started yet.';
+  }
 
   let draft = null;
   try {

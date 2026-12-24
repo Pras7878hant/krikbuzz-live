@@ -97,6 +97,17 @@ describe('grounded Ask the Match', () => {
     expect(response.body).toEqual({ answer: 'Top scorer is A. Batter with 34 runs.' });
   });
 
+  it('answers from a completed match stored scorecard when ball history is unavailable', async () => {
+    const response = await request(app)
+      .post('/api/matches/nz-pak-odi/ask')
+      .send({ question: 'Who is the top scorer?' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      answer: 'Top scorer is Devon Conway with 102 runs.'
+    });
+  });
+
   it('rejects hallucinated numbers and uses the grounded fallback', async () => {
     await Ball.create(makeBall({ runsOffBat: 34, totalRuns: 34 }));
     const facts = await buildMatchFacts('demo');
