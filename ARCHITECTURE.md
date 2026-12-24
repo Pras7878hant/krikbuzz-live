@@ -17,6 +17,7 @@ The service connects to external MongoDB through `MONGODB_URI`. A single Render 
 | `messages` | Persisted fan chat | `{ matchId, createdAt: -1 }` |
 | `inningssummaries` | Generated/fallback innings summary and highlights | Unique `{ matchId, cycleNumber, innings }` |
 | `pushsubscriptions` | Web Push endpoint and encryption keys | Unique `endpoint` |
+| `simulatorleases` | Single-writer lease and pause state for the demo simulator | String `_id` (`demo`) |
 
 The ball sequence is monotonic for a match and does not reset between cycles. Every 200th saved ball triggers deletion of records where `seq < currentSeq - 2000`. Because the cutoff is exclusive, the steady retention window is 2,001 sequence values per match, plus at most 199 newer records between prune points: about 2,001–2,200 balls. At the simulator's 2.8-second interval this is roughly 93 minutes of balls before the extra prune interval. The bound applies only to balls; chat and other collections need their own retention policy and Atlas storage monitoring.
 

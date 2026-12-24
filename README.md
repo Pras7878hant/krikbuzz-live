@@ -2,7 +2,7 @@
 
 A single-origin, mobile-first live cricket match centre. Express serves the API, WebSocket feed, and built React app; MongoDB stores match and social data, with optional Redis Pub/Sub for multi-instance fan-out.
 
-**Live Demo:** https://krikbuzz-live-o2c8.onrender.com
+**Live Demo:** [https://krikbuzz-live-o2c8.onrender.com](https://krikbuzz-live-o2c8.onrender.com)
 
 ## Run locally
 
