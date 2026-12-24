@@ -62,6 +62,18 @@ Keep credentials out of source control. AI providers and Web Push are optional; 
 - [x] **Bonus — VAPID Wicket Push:** Optional wicket notifications to registered subscribers.
 - [x] **Bonus — Voice Ask:** Speech recognition input and optional spoken answers.
 
+### Submission feature status
+
+- [x] Live scoreboard updates from the WebSocket feed; the demo simulator emits a ball about every 2.8 seconds.
+- [x] Full batting/bowling scorecard and responsive over-by-over Manhattan chart.
+- [x] Demo ball simulator with admin controls.
+- [x] Over predictions and leaderboard.
+- [x] Moderated fan chat with deterministic pre-filtering and AI review for borderline messages.
+- [x] Database-grounded Ask the Match with numeric verification.
+- [x] Offline PWA reload and reconnect support.
+- [x] Optional VAPID wicket push notifications.
+- [x] Voice Ask input and spoken responses.
+
 ## Where AI Is Used (and Where It Is Not)
 
 AI is used for asynchronous ball commentary (Groq/Gemini, gated on active viewers, with deterministic fallback), borderline chat moderation, and database-grounded “Ask the Match” answers with numeric verification.
@@ -90,11 +102,11 @@ Both scripts default to `http://localhost:4000` and `ws://localhost:4000/ws`. Th
 
 - **Contract suite:** 15/15 checks passed against https://krikbuzz-live-o2c8.onrender.com.
 - **50-client WebSocket load and reconnect:** 50 concurrent clients connected to `wss://krikbuzz-live-o2c8.onrender.com/ws`; calibrated latency p50 513.5 ms / p95 640.5 ms / p99 641.5 ms. Ten reconnecting clients had 0 gaps and 0 duplicates.
-- **Server unit/integration suite:** 46/46 tests passing.
+- **Server unit/integration suite:** 46/46 at the original submission verification; 47/47 after adding the completed-match Ask AI regression test.
 
 ## How to Test
 
-Use **Continue as Demo Fan** for one-click access and confirm the **Simulated Live Feed · 2.8s/ball** label. Also try an offline PWA reload, VAPID wicket push (with VAPID keys and browser permission configured), and Voice Ask.
+Use **Continue as Demo Fan** for one-click fan access; no production admin credentials are needed. Confirm the **Simulated Live Feed · 2.8s/ball** label, then try the scorecard/chart, predictions, fan chat, and Ask the Match. Also test an offline PWA reload, VAPID wicket push (with VAPID keys and browser permission configured), and Voice Ask.
 
 ## Deployment
 

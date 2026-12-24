@@ -6,6 +6,31 @@ The Render Blueprint creates one Node web service. The production Express proces
 
 The service connects to external MongoDB through `MONGODB_URI`. A single Render instance needs no Redis. The demo simulator is enabled by default in the Blueprint; production secrets and optional integrations are supplied as environment variables. The service listens on `PORT`, using 4000 locally and Render's configured service port in production.
 
+## System flow
+
+```mermaid
+flowchart LR
+  Browser[React client / PWA]
+  API[Express API]
+  Hub[WebSocket Hub]
+  Ring[Per-match 500-ball ring buffer]
+  Simulator[Ball Simulator]
+  Mongo[(MongoDB Atlas)]
+  AI[Groq / Gemini]
+  Redis[(Optional Redis Pub/Sub)]
+
+  Browser -->|REST /api| API
+  Browser <-->|WebSocket /ws| Hub
+  Hub <--> Ring
+  API <--> Mongo
+  Simulator -->|persist balls| Mongo
+  Simulator -->|broadcast balls| Hub
+  API -->|grounded Ask the Match| AI
+  Hub -->|replay on cache miss| Mongo
+  Hub <-->|cross-instance fan-out| Redis
+  Simulator -->|commentary when viewers are active| AI
+```
+
 ## Data model and indexes
 
 | Collection | Purpose | Indexes |
@@ -14,7 +39,7 @@ The service connects to external MongoDB through `MONGODB_URI`. A single Render 
 | `matches` | Current cycle, innings, score state, and last sequence | String match `_id` |
 | `balls` | Ordered delivery facts, commentary, and score snapshots | Unique `{ matchId, seq }`; `{ matchId, innings, over }` |
 | `predictions` | One prediction per user, match, cycle, innings, and over | Unique `{ matchId, userId, cycleNumber, innings, over }` |
-| `messages` | Persisted fan chat | `{ matchId, createdAt: -1 }` |
+| `messages` (`Message` model) | Persisted fan chat | `{ matchId, createdAt: -1 }` |
 | `inningssummaries` | Generated/fallback innings summary and highlights | Unique `{ matchId, cycleNumber, innings }` |
 | `pushsubscriptions` | Web Push endpoint and encryption keys | Unique `endpoint` |
 | `simulatorleases` | Single-writer lease and pause state for the demo simulator | String `_id` (`demo`) |
@@ -44,6 +69,13 @@ Ask the Match follows three checks:
 ## Active-viewer commentary
 
 The live ball frame is persisted and broadcast before commentary generation starts. With no connected viewers, commentary uses a deterministic template without calling an AI provider. With viewers present, the router gets only the current ball facts and has a short timeout. Its result or template fallback is persisted to the ball and ring buffer, then broadcast as a separate commentary event. This keeps AI latency out of the delivery feed.
+
+## Engineering trade-offs
+
+- **Single-instance simplicity vs. horizontal fan-out:** The in-memory ring provides fast replay without Redis on the single-instance Render service. Optional Redis Pub/Sub forwards events between app instances; MongoDB remains the durable replay source.
+- **Deterministic score math vs. LLM output:** Runs, wickets, overs, run rates, scorecards, and replay sequence ordering are computed from stored delivery facts. LLMs provide commentary, borderline moderation, and grounded answers, not score calculations.
+- **Active-viewer gating:** Commentary generation calls an AI provider only while clients are watching; without viewers it uses a deterministic fallback to control latency and provider cost.
+- **Replay state machine:** New clients enter `REPLAYING`, queue concurrent live frames, deduplicate by sequence, flush pending events, then enter `LIVE`. This avoids gaps or duplicates at the replay/live boundary.
 
 ## What breaks first at 100,000 concurrent fans
 
